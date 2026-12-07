@@ -1,6 +1,7 @@
 'use strict';
 
 const { types: { isUint8Array } } = require('node:util');
+const { createHash } = require('node:crypto');
 const { isHeic } = require('./image-format.cjs');
 const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype);
 const byteLengthGetter = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'byteLength').get;
@@ -9,6 +10,7 @@ const bufferGetter = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'buffe
 
 const MAX_URL_LENGTH = 4096;
 const DEFAULT_MAX_BYTES = 20 * 1024 * 1024;
+const MAX_GROUP_IMAGE_BYTES = 48 * 1024 * 1024;
 // Image hosts are cross-origin to the official chat page. Chromium's default
 // strict-origin-when-cross-origin policy accepts only the origin here; supplying
 // /chat as a raw Referer makes URLRequest reject the request before transport.
@@ -119,10 +121,11 @@ function cancelBody(body) {
   try { if (body?.cancel) Promise.resolve(body.cancel()).catch(() => {}); } catch { /* best effort only */ }
 }
 
-async function fetchImage({ url, fetch: request, signal, timeoutMs = 15000, maxBytes = DEFAULT_MAX_BYTES, allowHeif = false, allowRasterMimeCorrection = false } = {}) {
+async function fetchImage({ url, fetch: request, signal, timeoutMs = 15000, maxBytes = DEFAULT_MAX_BYTES, allowHeif = false, allowRasterMimeCorrection = false, allowLargeChatImage = false } = {}) {
   let currentUrl = safeImageUrl(url);
   if (!currentUrl) fail('MEDIA_URL');
-  if (typeof request !== 'function' || typeof allowHeif !== 'boolean' || typeof allowRasterMimeCorrection !== 'boolean' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120000 || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > DEFAULT_MAX_BYTES) fail('MEDIA_CONFIG');
+  if (typeof request !== 'function' || typeof allowHeif !== 'boolean' || typeof allowRasterMimeCorrection !== 'boolean' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120000 || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || typeof allowLargeChatImage !== 'boolean' || maxBytes > (allowLargeChatImage ? MAX_GROUP_IMAGE_BYTES : DEFAULT_MAX_BYTES)) fail('MEDIA_CONFIG');
+  if (allowLargeChatImage && (new URL(currentUrl).hostname !== 'upload.api.weibo.com' || new URL(currentUrl).pathname !== '/2/mss/msget')) fail('MEDIA_CONFIG');
   if (signal && (typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function')) fail('MEDIA_CONFIG');
   if (signal?.aborted) fail('MEDIA_ABORT');
 
@@ -237,4 +240,17 @@ async function fetchImage({ url, fetch: request, signal, timeoutMs = 15000, maxB
   }
 }
 
-module.exports = { safeImageUrl, safePostUrl, normalizeImage, fetchImage };
+// The exact official MSS origin error image observed on several independent chat images.
+// Dimensions alone are not a signature: users may send legitimate small GIFs.
+function isWeiboImagePlaceholder(url, image) {
+  const b = image?.bytes;
+  if (image?.mime !== 'image/gif' || !Buffer.isBuffer(b) || b.length !== 3763 ||
+      b.subarray(0, 6).toString('ascii') !== 'GIF89a' || b.readUInt16LE(6) !== 240 || b.readUInt16LE(8) !== 180) return false;
+  const safe = safeImageUrl(url);
+  if (!safe || new URL(safe).hostname !== 'upload.api.weibo.com') return false;
+  return createHash('sha256').update(b).digest('hex') === 'f9ffdce8d5e2856f46fa29a9864c9e239e7d3c0abaacfc8f5d6a87992c8bda0a';
+}
+
+module.exports = { safeImageUrl, safePostUrl, normalizeImage, fetchImage, isWeiboImagePlaceholder };
+
+module.exports.MAX_GROUP_IMAGE_BYTES = MAX_GROUP_IMAGE_BYTES;

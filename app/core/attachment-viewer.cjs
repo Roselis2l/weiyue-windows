@@ -37,8 +37,8 @@ const TRANSPORT_ERRORS=Object.freeze({
   ATTACHMENT_NETWORK:'附件网络读取失败，请稍后重试。',
   ATTACHMENT_TIMEOUT:ERRORS.timeout,
   ATTACHMENT_ABORT:'附件读取已取消。',
-  ATTACHMENT_TOO_LARGE:'附件超过本地读取/下载大小限制（DOCX/XLSX/音频 20 MB，MD/CSV 5 MB，PDF 50 MB，视频 200 MB）。',
-  ATTACHMENT_TYPE:'附件内容或格式暂不支持。可预览 DOCX、XLSX、MD、CSV、PDF、MP4/MOV/WebM 及受支持的语音。',
+  ATTACHMENT_TOO_LARGE:'附件超过本地读取/下载大小限制（DOCX/XLSX/音频 20 MB，MD/CSV/TXT 5 MB，PDF 50 MB，视频 200 MB）。',
+  ATTACHMENT_TYPE:'附件内容或格式暂不支持。可预览 DOCX、XLSX、MD、CSV、TXT、PDF、MP4/MOV/WebM 及受支持的语音。',
 });
 class AttachmentViewerHttpError extends Error {}
 function normalizeSource(value) {

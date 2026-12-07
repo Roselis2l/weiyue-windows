@@ -1,6 +1,6 @@
 'use strict';
 const {saveOfflineMessages,normalizeOfflineMessages}=require('./core/offline-messages.cjs');
-const {app,BrowserWindow,ipcMain,session,dialog,safeStorage,shell,protocol,net,Menu,screen}=require('electron');
+const {app,BrowserWindow,ipcMain,session,dialog,safeStorage,shell,protocol,net,Menu,screen,nativeTheme}=require('electron');
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {pathToFileURL}=require('node:url');
 const {Store,compareMessages,visibleMessages}=require('./core/store.cjs');
@@ -41,7 +41,7 @@ const {validateBuildIdentity}=require('./core/build-identity.cjs');
 const {BoundedMediaCache}=require('./core/bounded-media-cache.cjs');
 const buildIdentity=validateBuildIdentity(require('./edition.json'),require('../package.json').version);
 const {RefreshPlan,AUTOMATIC_INTERVAL_MS,BACKGROUND_HEAD_INTERVAL_MS,AUTOMATIC_TIME_BUDGET_MS,AUTOMATIC_MAX_PAGES,AUTOMATIC_HEAD_EVERY_PAGES,AUTOMATIC_DEADLINE_MS}=require('./core/refresh-plan.cjs');
-const {fetchImage,safeImageUrl}=require('./core/media.cjs');
+const {fetchImage,safeImageUrl,isWeiboImagePlaceholder,MAX_GROUP_IMAGE_BYTES}=require('./core/media.cjs');
 const {standaloneEmoticonsForMessage}=require('./core/standalone-emoticons.cjs');
 const {isMemberAuthoredMessage}=require('./core/message-authorship.cjs');
 const {exportBookmarks}=require('./core/record-export.cjs');
@@ -193,7 +193,9 @@ async function serveImage(request,u,returnImage=false){
   if(request.method!=='GET'||parts.length!==6||parts[0]!==mediaToken(id)||!/^(?:message|post|emoticon|reference-(?:[0-9]|1[0-9]))$/.test(parts[3])||!/^\d{1,3}$/.test(parts[4])||!['preview','original'].includes(parts[5]))return new Response('Not found',{status:404});
   const state=store.getVisibleSnapshot(id),m=state.messages.find(m=>!m.localDeletion&&m.groupId===parts[1]&&m.id===parts[2]);const descriptor=(parts[3]==='emoticon'?standaloneEmoticonsForMessage(m):parts[3].startsWith('reference-')?m?.references?.[Number(parts[3].slice(10))]?.images:parts[3]==='post'?m?.sharedPost?.images:m?.images)?.[Number(parts[4])];
   const url=safeImageUrl(parts[5]==='original'?(descriptor?.originalUrl||descriptor?.url):(descriptor?.thumbnailUrl||descriptor?.url));if(!url)return new Response('Image unavailable',{status:404});
-  const key=mediaToken(id)+'|'+url;let cached=imageCache.get(key);
+  const parsedImageUrl=new URL(url);
+  const nativeGroupImage=parts[3]==='message' && parsedImageUrl.hostname==='upload.api.weibo.com' && parsedImageUrl.pathname==='/2/mss/msget';
+  const key=mediaToken(id)+'|'+url+(nativeGroupImage?'|group-image':'');let cached=imageCache.get(key);
   if(!cached&&m.recalledMediaLocalOnly)return new Response('Withdrawn image was not cached locally',{status:410,headers:{'Cache-Control':'no-store'}});
   if(!cached){
     let job=imageJobs.get(key);
@@ -203,7 +205,9 @@ async function serveImage(request,u,returnImage=false){
         let acquired=false;try{
           if(activeImages>=4)await new Promise((resolve,reject)=>{if(imageWaiters.length>=100)return reject(new Error('Image queue full'));imageWaiters.push(resolve);});
           activeImages++;acquired=true;const check=()=>{observeContent(id);if(controller.signal.aborted||epoch!==mediaEpoch||closing())throw new Error('Canceled');};check();const s=state.account.kind==='weibo'?await accountSession(id,{check}):session.defaultSession;check();
-          let value=await fetchImage({url,fetch:(target,options)=>imageRequest(s,target,options),signal:controller.signal,allowHeif:parts[3]!=='emoticon',allowRasterMimeCorrection:true,...(parts[3]==='emoticon'?{maxBytes:5*1024*1024}:{})});check();
+          const byteLimit=nativeGroupImage?{maxBytes:MAX_GROUP_IMAGE_BYTES,allowLargeChatImage:true}:parts[3]==='emoticon'?{maxBytes:5*1024*1024}:{};
+          let value=await fetchImage({url,fetch:(target,options)=>imageRequest(s,target,options),signal:controller.signal,allowHeif:parts[3]!=='emoticon',allowRasterMimeCorrection:true,...byteLimit});check();
+          if(parts[3]!=='emoticon'&&isWeiboImagePlaceholder(url,value))throw Object.assign(new Error('Image service placeholder'),{code:'MEDIA_PLACEHOLDER'});
           if(value.mime==='image/heic'){
             const original=value;
             heifDecoder ||= createHeifDecoder({BrowserWindow,ipcMain,session,appRoot:__dirname});
@@ -220,7 +224,10 @@ async function serveImage(request,u,returnImage=false){
         }finally{if(acquired){activeImages--;imageWaiters.shift()?.();}if(imageJobs.get(key)===job)imageJobs.delete(key);}
       })();imageJobs.set(key,job);
     }
-    try{cached=await job.promise;}catch{return new Response('Image unavailable; retry or view in Weibo',{status:502,headers:{'Cache-Control':'no-store'}});}
+    try{cached=await job.promise;}catch(error){
+      if(returnImage&&error?.code==='MEDIA_PLACEHOLDER')throw error;
+      return new Response('Image unavailable; retry or view in Weibo',{status:502,headers:{'Cache-Control':'no-store'}});
+    }
   }else{imageCache.delete(key);imageCache.set(key,cached);}
   observeContent(id);if(epoch!==mediaEpoch||id!==activeId)return new Response('Content changed',{status:403});
   const fresh=store.getVisibleSnapshot(id).messages.find(item=>!item.localDeletion&&item.groupId===m.groupId&&item.id===m.id);
@@ -232,7 +239,7 @@ async function serveImage(request,u,returnImage=false){
     // static placeholder or different-size replacement falls back to its link.
     if(cached.mime!=='image/gif'||cached.bytes.length<10||cached.bytes.length>5*1024*1024||cached.bytes.readUInt16LE(6)!==descriptor.width||cached.bytes.readUInt16LE(8)!==descriptor.height)return new Response('Emoticon unavailable',{status:415});
   }
-  if(returnImage)return {...cached,staticGif:/\.gif$/i.test(new URL(url).pathname)&&cached.mime==='image/jpeg'};
+  if(returnImage)return {...cached,...(nativeGroupImage?{largeNativeChatImage:true}:{}),staticGif:/\.gif$/i.test(new URL(url).pathname)&&cached.mime==='image/jpeg'};
   return new Response(cached.bytes,{headers:{'Content-Type':cached.mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Access-Control-Allow-Origin':'app://local'}});
 }
 function imageGalleryContext(source){
@@ -386,7 +393,7 @@ async function handle(action,p){
   // cannot replace the state captured by a confirmed cleanup transaction.
   if(cleanupBusy()&&['demo','login.open','login.complete','logout','settings.save','settings.ai.save','settings.appearance.save','import','groups.select','read.set','important.set','bookmark.add','bookmark.remove','summary.local','summary.ai.prepare','summary.ai','summary.delete','sync.configure','notion.export'].includes(action))throw new Error('本地数据操作正在进行，完成后可继续保存或同步。');
   switch(action){
-    case 'state':return {...snapshot(),application:buildIdentity};
+    case 'state':return {...snapshot(),application:buildIdentity,systemDark:nativeTheme.shouldUseDarkColors};
     case 'browser.get':return browserSettings.get();
     case 'browser.save':return browserSettings.save(p);
     case 'startup.get':return startupSettings.get();
@@ -592,6 +599,9 @@ async function start(){
   attachmentViewer=createAttachmentViewer({BrowserWindow,ipcMain,dialog,appRoot:__dirname,getParent:()=>win,getOwner:()=>activeId+'|'+accountEpoch,getSourceIdentity:attachmentIdentity,readAttachment:readStoredAttachment,decodeVideo:(value,options)=>{videoDecoder ||= createVideoDecoder({BrowserWindow,ipcMain,session,appRoot:__dirname});return videoDecoder.decode(value,options);},decodeAudio:(value,options)=>{audioDecoder ||= createAudioDecoder({BrowserWindow,ipcMain,session,appRoot:__dirname});return audioDecoder.decode(value,options);}});
   attachmentDownload=createAttachmentDownload({dialog,getParent:()=>win,getOwner:aiOwner,readAttachment:readStoredAttachment});
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());win.webContents.on('will-attach-webview',e=>e.preventDefault());
+  const sendSystemTheme=()=>{if(!win.isDestroyed()&&!win.webContents.isDestroyed())win.webContents.send('weiyue:system-theme',nativeTheme.shouldUseDarkColors);};
+  nativeTheme.on('updated',sendSystemTheme);
+  win.once('closed',()=>nativeTheme.removeListener('updated',sendSystemTheme));
   win.on('close',event=>{if(closeReady)return;event.preventDefault();if(closing())return;autoSync?.stop();autoCleanup?.stop();activeSync?.controller.abort();clearMedia();closeTimer=setTimeout(()=>void finishClose(),2000);win.webContents.send('weiyue:before-close');});
   ipcMain.handle('weiyue:call',async(e,action,payload)=>{
     if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!=='app://local/index.html')return {ok:false,error:'来源不受信任'};

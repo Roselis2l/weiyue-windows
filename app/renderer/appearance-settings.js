@@ -40,7 +40,7 @@
       themeOptions.append(node('label',{class:'interface-theme-option',for:input.id},input,swatch,value.label));
     }
     const themeReset=button('恢复默认主题',()=>{if(saving)return;draftTheme=themes.DEFAULT_THEME;themeControls.get(draftTheme).checked=true;update();status.textContent='已预览默认 Cool Grey 主题；保存后才会生效，消息颜色保持不变。';},'small interface-theme-reset',{id:'interface-theme-reset'});
-    const themeSection=node('section',{class:'interface-theme-section'},node('h3',{},'界面主题'),node('p',{class:'form-description'},'参考 Chrome 的冷灰、青碧、浅粉和紫罗兰配色；切换主题不会覆盖下方独立消息颜色。'),themeOptions,themePreview,themeReset);
+    const themeSection=node('section',{class:'interface-theme-section'},node('h3',{},'界面主题'),node('p',{class:'form-description'},'选择「跟随系统」可随 Windows 应用模式自动切换浅色与深色，无需重启。冷灰、青碧、浅粉和紫罗兰固定显示；聊天背景、昵称和消息颜色独立保留。'),themeOptions,themePreview,themeReset);
     const preview=node('section',{id:'appearance-preview',class:'appearance-preview','aria-label':'合成数据局部预览'},
       node('p',{class:'appearance-preview-label'},'示例数据 · 仅预览，不修改聊天记录'),
       ...[false,true].map(important=>node('div',{class:'appearance-example'+(important?' is-important':'')},

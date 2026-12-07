@@ -172,6 +172,7 @@ function emptyState(title, description, actions = [], welcome = false) {
 
 async function refreshState({background=false}={}) {
   const epoch=model.accountEpoch,state=await api('state');if(epoch!==model.accountEpoch)return;
+  if(!document.body.dataset.systemColorScheme) document.body.dataset.systemColorScheme=state.systemDark===true?'dark':'light';
   model.state = state;
   const application=state.application;
   if(application)document.title='微阅 · '+application.label+' '+application.version;
@@ -2062,6 +2063,7 @@ window.addEventListener('blur',()=>{invalidateReadingIntent();void flushReading(
 window.addEventListener('focus',()=>{scheduleRead();void pollUpdates();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')void flushReading(false).catch(()=>{});else scheduleRead();});
 window.addEventListener('beforeunload',()=>cleanupAutoDismiss.dispose());
+window.api?.onSystemTheme?.(dark=>{document.body.dataset.systemColorScheme=dark?'dark':'light';});
 window.api?.onBeforeClose?.(()=>{
   if(model.closing)return;model.closing=true;cleanupAutoDismiss.dispose();clearInterval(model.pollTimer);
   void (async()=>{try{await flushReading(false);await model.readWrite.catch(()=>{});}catch(error){reportError(error);}finally{await api('window.closeReady').catch(()=>{});}})();

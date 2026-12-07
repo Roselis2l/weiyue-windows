@@ -6,6 +6,7 @@ const { isHeic } = require('./image-format.cjs');
 const VIEWER_URL = 'app://local/image-viewer.html';
 const CHANNEL = 'weiyue:image-viewer';
 const MAX_BYTES = 20 * 1024 * 1024;
+const { MAX_GROUP_IMAGE_BYTES } = require('./media.cjs');
 const MAX_DECODED_BYTES = 64 * 1024 * 1024;
 const FORMATS = Object.freeze({
   'image/heic': { name: 'HEIC 图片', extension: 'heic', extensions: ['heic', 'heif'] },
@@ -18,6 +19,7 @@ const ERRORS = Object.freeze({
   source: '原图地址无效，请返回群聊重新打开。',
   expired: '账号或图片窗口已变化，请重新打开原图。',
   image: '图片加载失败、格式不受支持或超出大小限制。支持 JPEG、PNG、GIF、WebP 和本地解码的 HEIC。',
+  placeholder: '微博只返回了占位图，原图暂不可用。请重试，或在微博中查看。',
   busy: '图片正在处理，请稍后再试。',
   save: '图片保存失败，请检查所选文件夹的写入权限。',
   sender: '图片窗口来源不受信任。',
@@ -49,7 +51,7 @@ function actualMime(bytes) {
 function validateImage(value) {
   const hasOriginal = value?.original !== undefined;
   if (!value || !Buffer.isBuffer(value.bytes) || !value.bytes.length ||
-      value.bytes.length > (hasOriginal ? MAX_DECODED_BYTES : MAX_BYTES) ||
+      value.bytes.length > (hasOriginal ? MAX_DECODED_BYTES : value.largeNativeChatImage === true ? MAX_GROUP_IMAGE_BYTES : MAX_BYTES) ||
       !FORMATS[value.mime] || actualMime(value.bytes) !== value.mime) throw new Error(ERRORS.image);
   if (hasOriginal) {
     const original = value.original;
@@ -109,6 +111,7 @@ function createImageViewer({ BrowserWindow, ipcMain, dialog, appRoot, getParent,
         return image;
       } catch (error) {
         if (!current(record)) throw new Error(ERRORS.expired);
+        if (error?.code === 'MEDIA_PLACEHOLDER') throw new Error(ERRORS.placeholder);
         throw new Error(ERRORS.image);
       } finally { record.pending = null; }
     })();

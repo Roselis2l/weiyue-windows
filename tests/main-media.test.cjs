@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), crypto = require('node:crypto');
 const { AccountSessionRegistry } = require('../app/core/account-session.cjs');
-const { safeImageUrl } = require('../app/core/media.cjs');
+const { safeImageUrl, isWeiboImagePlaceholder, MAX_GROUP_IMAGE_BYTES } = require('../app/core/media.cjs');
 const editionPolicy = require('../app/core/edition-policy.cjs');
 const { BoundedMediaCache } = require('../app/core/bounded-media-cache.cjs');
 const { normalizeSource: normalizeAttachmentSource } = require('../app/core/attachment-viewer.cjs');
@@ -24,7 +24,7 @@ function fixture({ kind = 'import', accountSession, fetchImage, fetchAttachment=
   const scope = {
     activeId: 'weibo-test', accountEpoch: 0, mediaEpoch:0,contentRevision:0,revision:0,observedContent:new Map(),
     store: { get: () => state, getSnapshot: () => state,getVisibleSnapshot:()=>editionPolicy.projectAccount(state),contentEpoch:()=>editionPolicy.contentEpoch(state) }, Response, URL, AbortController,
-    safeImageUrl, session: { defaultSession: {} }, imageCache: new Map(), imageJobs: new Map(),
+    safeImageUrl, isWeiboImagePlaceholder, MAX_GROUP_IMAGE_BYTES, session: { defaultSession: {} }, imageCache: new Map(), imageJobs: new Map(),
     attachmentCache:new BoundedMediaCache(64*1024*1024),normalizeAttachmentSource,resolveAttachment:async value=>value,fetchAttachment,
     imageViewer:{closeAll:()=>closed.images++},attachmentViewer:{closeAll:()=>closed.attachments++,closeInvalid:()=>closed.attachments++},attachmentDownload:{cancelAll:()=>closed.downloads++},activeAi:null,aiPreviews:new Map(),summaryDeletePreviews:new Map(),
     cachedImageBytes: 0, activeImages: 0, imageWaiters: [], fetchImage, accountSession, imageRequest() {}, closing: () => false,
@@ -263,4 +263,35 @@ test('withdrawal during PDF download refuses the pending original and does not p
  const pending=f.readStoredAttachment(f.attachmentSource(1));await settle();
  f.state.messages[0].recall=withdrawn();f.observeContent();gate.resolve({kind:'pdf',mime:'application/pdf',name:'synthetic.pdf',bytes:Buffer.from('%PDF-1.7\n')});
  await assert.rejects(pending,/附件读取已取消/);assert.equal(f.attachmentCache.items.size,0);assert.equal(f.closed.attachments,1);
+});
+
+test('exact official MSS placeholder never caches, origin retries, and a different tiny GIF still saves', {skip: !process.env.WEIYUE_PROVIDER_PLACEHOLDER_FIXTURE}, async () => {
+  const b=fs.readFileSync(process.env.WEIYUE_PROVIDER_PLACEHOLDER_FIXTURE);
+  const tiny=Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64');
+  const sameDimensions=Buffer.from(b); sameDimensions[13]^=1;
+  const mss='https://upload.api.weibo.com/2/mss/msget?fid=123&source=209678993&imageType=origin';
+  const packets=[b,b,b,sameDimensions,tiny]; let n=0;
+  const f=fixture({fetchImage:async()=>({bytes:packets[n++],mime:'image/gif'})});
+  f.state.messages[0].images=[{url:mss,originalUrl:mss}];
+  f.state.messages[1].images=[{url:mss.replace('123','456')}];
+  const preview=await f.request(1); assert.equal(preview.status,502); assert.equal(preview.headers.get('cache-control'),'no-store');
+  await assert.rejects(()=>f.original(1),{code:'MEDIA_PLACEHOLDER'});
+  await assert.rejects(()=>f.original(1),{code:'MEDIA_PLACEHOLDER'});
+  assert.equal(f.imageCache.size,0); assert.equal(f.imageJobs.size,0);
+  assert.deepEqual((await f.original(1)).bytes,sameDimensions);
+  assert.deepEqual((await f.original(2)).bytes,tiny); assert.equal(n,5);
+  assert.equal(isWeiboImagePlaceholder('https://wx1.sinaimg.cn/large/photo.gif',{bytes:b,mime:'image/gif'}),false);
+});
+
+test('large media allowance is scoped to ordinary MSS-backed native chat images', async () => {
+  const seen = [];
+  const f = fixture({fetchImage: async opts=>{ seen.push(opts);return image; }});
+  const mss='https://upload.api.weibo.com/2/mss/msget?fid=123&source=209678993&imageType=origin';
+  f.state.messages[0].images=[{url:mss}];
+  await f.request(1);
+  await f.request(2);
+  assert.equal(seen[0].maxBytes, 48*1024*1024);
+  assert.equal(seen[0].allowLargeChatImage,true);
+  assert.equal(seen[1].maxBytes,undefined);
+  assert.equal(seen[1].allowLargeChatImage,undefined);
 });

@@ -32,3 +32,48 @@ body[data-interface-theme] :is(.summary-delete:hover,.button.danger,.button.dang
 .interface-theme-preview span{display:inline-block;background:var(--ui-accent);color:var(--ui-accent-text);padding:3px 8px;border-radius:4px;margin-top:7px}
 .interface-theme-reset{margin-top:9px}
 @media(max-width:600px){.interface-theme-options{grid-template-columns:1fr}}
+
+/* The main process supplies the native Windows color mode. Manual palettes never use its tokens. */
+body[data-system-color-scheme="dark"][data-interface-theme="system"],
+body[data-system-color-scheme="dark"] [data-interface-theme="system"] {
+  color-scheme:dark;
+  --ui-system-shell:#171b22;
+  --ui-system-panel:#1f2630;
+  --ui-system-surface:#252e39;
+  --ui-system-hover:#303c4b;
+  --ui-system-selected:#384858;
+  --ui-system-accent:#b6d5ff;
+  --ui-system-text:#edf3fb;
+  --ui-system-muted:#becbdb;
+  --ui-system-line:#677a90;
+  --ui-system-accent-text:#172539;
+}
+body[data-system-color-scheme="dark"][data-interface-theme="system"] {
+  --danger:#ffaaa6;
+}
+body[data-system-color-scheme="dark"][data-interface-theme="system"] :is(.read-meta,.ai-settings-summary,.member-picker-panel,.account-menu,.group-choice,.reference-list,.appearance-fields) {
+  border-color:var(--ui-line);
+}
+body[data-system-color-scheme="dark"][data-interface-theme="system"] :is(.read-meta,.ai-settings-summary,.member-picker-panel,.account-menu) {
+  background:var(--ui-panel);color:var(--ui-text);
+}
+body[data-system-color-scheme="dark"][data-interface-theme="system"] :is(.button,.chip,.icon-button,.member-picker-toggle):not(:where(.message *, .bookmark-message *, .appearance-preview *)) {
+  background:var(--ui-surface);border-color:var(--ui-line);color:var(--ui-text);
+}
+body[data-system-color-scheme="dark"][data-interface-theme="system"] :is(.button:hover,.chip:hover,.icon-button:hover,.member-picker-toggle:hover):not(:where(.message *, .bookmark-message *, .appearance-preview *)) {
+  background:var(--ui-hover);color:var(--ui-accent);
+}
+body[data-system-color-scheme="dark"][data-interface-theme="system"] :is(.button.primary,.button.primary:hover):not(:where(.message *, .bookmark-message *, .appearance-preview *)) {
+  background:var(--ui-accent);color:var(--ui-accent-text);border-color:var(--ui-accent);
+}
+body[data-system-color-scheme="dark"][data-interface-theme="system"] :is(.button.danger,.button.danger:hover,.toast.error) {color:var(--danger)}
+body[data-system-color-scheme="dark"][data-interface-theme="system"] :is(.check-row,.field,.filter-toggle,.member-picker-toggle,.ai-config-footnote):not(:where(.message *, .bookmark-message *, .appearance-preview *)) {
+  color:var(--ui-muted);
+}
+body[data-system-color-scheme="dark"][data-interface-theme="system"] :is(.warning,.error-note,.success-note):not(:where(.message *, .bookmark-message *, .appearance-preview *)) {
+  background:var(--ui-panel);border-color:var(--ui-line);
+}
+body[data-system-color-scheme="dark"][data-interface-theme="system"] .warning {color:#ffdb9d}
+body[data-system-color-scheme="dark"][data-interface-theme="system"] .success-note {color:#b1e9c8}
+/* The reading canvas and user-selected message colors are a separate palette. */
+body[data-system-color-scheme="dark"][data-interface-theme="system"] :is(.message-scroll,.bookmark-chat-surface,.appearance-preview) {color-scheme:light}

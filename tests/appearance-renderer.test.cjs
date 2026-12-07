@@ -335,7 +335,7 @@ test('theme selection saves exactly once atomically with colors and disables all
   const f=fixture();f.open({interfaceTheme:'viridian'});f.input('memberText','#123');
   let resolve;f.setApi(()=>new Promise(r=>resolve=r));const pending=f.byId('save-appearance').click();
   assert.equal(f.calls.length,1);assert.equal(f.calls[0].payload.interfaceTheme,'viridian');assert.equal(f.calls[0].payload.appearance.memberText,'#112233');
-  for(const id of ['cool-grey','viridian','pink','violet'])assert.equal(f.byId('interface-theme-'+id).disabled,true);
+  for(const id of ['cool-grey','viridian','pink','violet','system'])assert.equal(f.byId('interface-theme-'+id).disabled,true);
   assert.equal(f.byId('interface-theme-reset').disabled,true);f.byId('save-appearance').click();assert.equal(f.calls.length,1);
   resolve({account:{id:'account-a'},settings:{interfaceTheme:'viridian'}});await pending;assert.equal(f.saved.length,1);assert.equal(f.backs.length,1);
 });

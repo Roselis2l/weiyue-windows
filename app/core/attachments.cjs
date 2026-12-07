@@ -10,7 +10,8 @@ const DOCUMENT_FORMATS=Object.freeze({
  docx:Object.freeze({mime:DOCUMENT_MIME.docx,limit:DOCUMENT_LIMITS.xlsxBytes,aliases:Object.freeze(['application/zip','application/x-zip-compressed'])}),
  xlsx:Object.freeze({mime:DOCUMENT_MIME.xlsx,limit:DOCUMENT_LIMITS.xlsxBytes,aliases:Object.freeze(['application/zip','application/x-zip-compressed'])}),
  md:Object.freeze({mime:DOCUMENT_MIME.md,limit:DOCUMENT_LIMITS.textBytes,aliases:Object.freeze(['text/plain','text/x-markdown'])}),
- csv:Object.freeze({mime:DOCUMENT_MIME.csv,limit:DOCUMENT_LIMITS.textBytes,aliases:Object.freeze(['text/plain','application/csv','application/vnd.ms-excel'])}),
+   txt:Object.freeze({mime:DOCUMENT_MIME.txt,limit:DOCUMENT_LIMITS.textBytes,aliases:Object.freeze([])}),
+csv:Object.freeze({mime:DOCUMENT_MIME.csv,limit:DOCUMENT_LIMITS.textBytes,aliases:Object.freeze(['text/plain','application/csv','application/vnd.ms-excel'])}),
 });
 const DOWNLOAD_FORMATS=Object.freeze({
  html:Object.freeze({mime:'text/html',limit:5*1024*1024,aliases:Object.freeze(['text/plain'])}),

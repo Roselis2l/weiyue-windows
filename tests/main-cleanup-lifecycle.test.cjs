@@ -47,7 +47,7 @@ test('settling cleanup after window disposal does not close a destroyed window',
 const handleSource=main.slice(main.indexOf('async function handle(action,p){'),main.indexOf('\nasync function start(){'));
 function handleFixture(){
   const writes=[],switches=[];let running=true;
-  const context=vm.createContext({activeId:'synthetic-a',busy:false,buildIdentity:require('../app/core/build-identity.cjs').validateBuildIdentity(require('../app/edition.json'),require('../package.json').version),
+  const context=vm.createContext({activeId:'synthetic-a',busy:false,nativeTheme:{shouldUseDarkColors:false},buildIdentity:require('../app/core/build-identity.cjs').validateBuildIdentity(require('../app/edition.json'),require('../package.json').version),
     cleanupBusy:()=>running,store:{accounts:()=>[{id:'synthetic-b'}],bookmark:(id,p)=>{writes.push({id,p});return 'saved';}},
     setActive:id=>switches.push(id),snapshot:()=>({safe:true})});
   vm.runInContext(handleSource,context);
@@ -74,7 +74,7 @@ test('settled cleanup releases normal write behavior',async()=>{
 
 test('queued cleanup reservation blocks new manual and automatic sync before network work',async()=>{
   const source=main.slice(main.indexOf('async function runSync('),main.indexOf('\nconst mediaToken='));
-  const context=vm.createContext({busy:false,cleanupBusy:()=>true,enrichmentJobs:new Map()});
+  const context=vm.createContext({busy:false,nativeTheme:{shouldUseDarkColors:false},cleanupBusy:()=>true,enrichmentJobs:new Map()});
   vm.runInContext(source,context);
   for(const automatic of [false,true])await assert.rejects(context.runSync({},automatic),error=>error.code==='SYNC_BUSY');
   assert.match(main,/createMessageCleanupController\(\{store,asyncOperations:true,waitForIdle:true/);

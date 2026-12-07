@@ -26,3 +26,33 @@ test('document metadata requires exact FID and supported extension, conservative
 test('document transport, viewer and download agree, preserve original bytes and safe extension',async()=>{for(const[ext,bytes]of[['xlsx',xlsx()],['md',Buffer.from('# hello')],['csv',Buffer.from('a,b\n1,2')]]){const mime=MIME[ext],attachment={kind:'document',fid,state:'ready',mime,name:'合成.'+ext,url:attachments.sourceUrl(fid)},value=await attachments.fetchAttachment({attachment,fetch:async()=>new Response(bytes,{headers:{'content-type':'application/octet-stream'}})});assert.deepEqual(value.bytes,bytes);assert.equal(viewer.validateAttachment(value).kind,'document');assert.equal(download.validateDownload(value).kind,'document');assert.equal(download.safeDownloadName('bad.exe',mime),'bad.'+ext);}});
 test('document transport rejects misleading response MIME or binary body without disclosing bytes',async()=>{const attachment={kind:'document',fid,state:'ready',mime:MIME.csv,name:'x.csv',url:attachments.sourceUrl(fid)};for(const[bytes,mime]of[[Buffer.from('a,b'),'text/html'],[Buffer.from([0,0,0]),'text/csv']])await assert.rejects(attachments.fetchAttachment({attachment,fetch:async()=>new Response(bytes,{headers:{'content-type':mime}})}),{code:'ATTACHMENT_TYPE'});});
 test('worker parse resolves bounded preview and respects abort and timeout',async()=>{assert.equal((await previewDocument({mime:MIME.xlsx,bytes:xlsx()})).format,'xlsx');const c=new AbortController();c.abort();await assert.rejects(previewDocument({mime:MIME.md,bytes:Buffer.from('x')},{signal:c.signal}),/DOCUMENT_ABORT/);await assert.rejects(previewDocument({mime:MIME.xlsx,bytes:xlsx()},{timeoutMs:1}),/DOCUMENT_TIMEOUT/);});
+
+test('TXT shares bounded safe parsing and renders literals as text',async()=>{
+ const content='中文逐字稿\n<script>literal only</script>\nhttps://example.invalid/';
+ for(const bytes of [Buffer.from(content),Buffer.concat([Buffer.from([255,254]),Buffer.from(content,'utf16le')])]){
+  const result=await previewDocument({mime:MIME.txt,bytes});
+  assert.equal(result.format,'txt');assert.equal(result.text,content);
+  assert.equal(result.truncated,false);
+ }
+ assert.equal(parseDocument(Buffer.alloc(0),MIME.txt).text,'');
+ assert.equal(parseDocument(Buffer.from('x'.repeat(LIMITS.textChars+1)),MIME.txt).truncated,true);
+ for(const bad of [Buffer.alloc(LIMITS.textBytes+1),Buffer.from([0,0]),Buffer.from('MZ executable'),Buffer.from('%PDF-1.7')])
+  assert.equal(isDocumentBytes(bad,MIME.txt),false);
+ const renderer=require('node:fs').readFileSync(require('node:path').join(__dirname,'../app/renderer/attachment-viewer.js'),'utf8');
+ assert.match(renderer,/\['md','docx','txt'\]\.includes\(preview\.format\)/);
+ assert.match(renderer,/\$\('text-preview'\)\.textContent=preview\.text/);
+});
+test('resolved TXT can preview and save original, rejecting unrelated MIME and declared oversize',async()=>{
+ const pending={kind:'file',fid,state:'needs-metadata'};
+ const attachment=attachments.normalizeAttachmentMetadata(pending,{fid,extension:'TXT',filename:'节录.TXT',filesize:9});
+ assert.equal(attachment.mime,MIME.txt);assert.equal(attachment.kind,'document');
+ const bytes=Buffer.from('中文\nx');
+ for(const type of ['text/plain; charset=utf-8','application/octet-stream']){
+  const value=await attachments.fetchAttachment({attachment,fetch:async()=>new Response(bytes,{headers:{'content-type':type}})});
+  assert.deepEqual(value.bytes,bytes);assert.deepEqual(download.validateDownload(value).bytes,bytes);
+  assert.equal(viewer.validateAttachment(value).kind,'document');
+ }
+ await assert.rejects(attachments.fetchAttachment({attachment,fetch:async()=>new Response(bytes,{headers:{'content-type':'text/html'}})}),{code:'ATTACHMENT_TYPE'});
+ assert.throws(()=>attachments.normalizeAttachmentMetadata(pending,{fid,extension:'txt',filesize:LIMITS.textBytes+1}),{code:'ATTACHMENT_TOO_LARGE'});
+ assert.equal(download.safeDownloadName('raw.exe',MIME.txt),'raw.txt');
+});

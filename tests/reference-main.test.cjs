@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),vm=require('node:vm');
 const {Store}=require('../app/core/store.cjs');
-const {safeImageUrl}=require('../app/core/media.cjs');
+const {safeImageUrl,isWeiboImagePlaceholder}=require('../app/core/media.cjs');
 const {normalizeSource}=require('../app/core/image-viewer.cjs');
 const {standaloneEmoticonsForMessage}=require('../app/core/standalone-emoticons.cjs');
 const {exportBookmarks}=require('../app/core/record-export.cjs');
@@ -30,7 +30,7 @@ function fixture({fetch}={}){
   const closed={images:0,attachments:0,downloads:0};
   const scope={crypto,activeId:'synthetic-one',accountEpoch:0,mediaEpoch:0,contentRevision:0,revision:0,observedContent:new Map(),store:{get:id=>{assert.equal(id,scope.activeId);return state;},getSnapshot:id=>{assert.equal(id,scope.activeId);return state;},getVisibleSnapshot:id=>{assert.equal(id,scope.activeId);return editionPolicy.projectAccount(state);},contentEpoch:()=>editionPolicy.contentEpoch(state)},Response,URL,AbortController,
     imageViewer:{closeAll:()=>closed.images++},attachmentViewer:{closeAll:()=>closed.attachments++,closeInvalid:()=>closed.attachments++},attachmentDownload:{cancelAll:()=>closed.downloads++},activeAi:null,aiPreviews:new Map(),summaryDeletePreviews:new Map(),
-    safeImageUrl,standaloneEmoticonsForMessage,session:{defaultSession:{}},imageCache:new Map(),imageJobs:new Map(),attachmentCache:new BoundedMediaCache(64*1024*1024),cachedImageBytes:0,activeImages:0,imageWaiters:[],
+    safeImageUrl,isWeiboImagePlaceholder,standaloneEmoticonsForMessage,session:{defaultSession:{}},imageCache:new Map(),imageJobs:new Map(),attachmentCache:new BoundedMediaCache(64*1024*1024),cachedImageBytes:0,activeImages:0,imageWaiters:[],
     fetchImage:async options=>{requested.push(options.url);return fetch?fetch(options):{bytes:png,mime:'image/png'};},accountSession:()=>{throw new Error('No real session');},imageRequest(){throw new Error('No real network');},closing:()=>false,
     heifDecoder:null,createHeifDecoder:()=>{throw new Error('No HEIC fixture');},BrowserWindow:class{},ipcMain:{},__dirname:path.resolve(__dirname,'../app'),avatars:{source:()=>undefined}};
   vm.createContext(scope);vm.runInContext(observe+decorate+serve+';globalThis.decorate=decorateMessage;globalThis.serve=serveImage;',scope);
@@ -216,4 +216,20 @@ test('actual renderer passes reference messages through the tested safe helper w
   const verified=scope.render({text:'「图片」\n- - - - - - - - - - - - - - -\n合成回应',id:'verified',contextVersion:1,quotePreview:{kind:'image',state:'unavailable',reasonCode:'WEB_REFERENCE_TARGET_UNAVAILABLE'}});
   assert.ok(verified.children.some(child=>child.tag==='p'&&child.children[0].includes('当前网页数据无法确认')));
   assert.equal(calls.length,1,'verified unavailable quote must not load current or guessed images');
+});
+
+test('observed thumbs-up runs through the real message DTO and media entry without adding an attachment',async()=>{
+  const bytes=syntheticGif(), f=fixture({fetch:()=>({bytes,mime:'image/gif'})});
+  const links=['http://t.cn/A6HoWyT5','https://photo.weibo.com/h5/comment/compic_id/1022:2305976002XJY2Tly8hpzhtfhr2jg6074074wjm02?emoticon=1'];
+  const gif='https://wx1.sinaimg.cn/bmiddle/002XJY2Tly8hpzhtfhr2jg6074074wjm02.gif';
+  f.message.text=links.join(' ');
+  const before=JSON.stringify(f.message),dto=f.scope.decorate(f.message);
+  assert.deepEqual(plain(dto.standaloneEmoticons.map(item=>item.sourceUrl)),links);
+  const preview=await f.read(dto.standaloneEmoticons[0].src),original=await f.read(dto.standaloneEmoticons[1].originalSrc,true);
+  assert.equal(preview.headers.get('content-type'),'image/gif');assert.deepEqual(Buffer.from(await preview.arrayBuffer()),bytes);
+  assert.equal(original.mime,'image/gif');assert.deepEqual(original.bytes,bytes);
+  assert.deepEqual(f.requested,[gif]);assert.equal(dto.images.length,1);assert.equal(JSON.stringify(f.message),before);
+  const changed=fixture({fetch:()=>({bytes:syntheticGif(240,180),mime:'image/gif'})});
+  changed.message.text=links[0];
+  assert.equal((await changed.read(source('emoticon'))).status,502);assert.equal(changed.scope.imageCache.size,0);
 });

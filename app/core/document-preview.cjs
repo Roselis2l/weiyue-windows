@@ -4,7 +4,7 @@
 // never evaluated. Parse work runs in a terminable worker (document-preview-job).
 const zlib=require('node:zlib'),path=require('node:path');
 const sax=require('../third-party/sax/sax.cjs');
-const MIME=Object.freeze({docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',md:'text/markdown',csv:'text/csv'});
+const MIME=Object.freeze({docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',md:'text/markdown',csv:'text/csv',txt:'text/plain'});
 const LIMITS=Object.freeze({xlsxBytes:20*1024*1024,textBytes:5*1024*1024,entries:2048,entryBytes:16*1024*1024,totalBytes:40*1024*1024,
  xmlNodes:1000000,depth:64,sheets:10,rows:500,columns:50,cells:10000,cellChars:1000,sharedStrings:100000,textChars:200000});
 const fail=()=>{throw new Error('DOCUMENT_FORMAT');};
@@ -20,6 +20,10 @@ function decodeText(bytes){
  }
  if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text))fail();
  return {text,encoding};
+}
+function decodePlainText(bytes){
+ if(!Buffer.isBuffer(bytes)||/^(?:MZ|%PDF-|PK\x03\x04|\x7fELF)/.test(bytes.subarray(0,5).toString('latin1')))fail();
+ return decodeText(bytes);
 }
 const crcTable=Uint32Array.from({length:256},(_,n)=>{for(let j=0;j<8;j++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
 function crc32(b){let n=0xffffffff;for(const x of b)n=crcTable[(n^x)&255]^(n>>>8);return (n^0xffffffff)>>>0;}
@@ -50,7 +54,7 @@ function zipDirectory(bytes,kind='xlsx'){
 }
 function isDocumentBytes(bytes,mime){
  if(!Object.values(MIME).includes(mime)||!Buffer.isBuffer(bytes))return false;
- try{if(mime===MIME.docx)docxPackage(bytes);else if(mime===MIME.xlsx)zipDirectory(bytes);else decodeText(bytes);return true;}catch{return false;}
+ try{if(mime===MIME.docx)docxPackage(bytes);else if(mime===MIME.xlsx)zipDirectory(bytes);else if(mime===MIME.txt)decodePlainText(bytes);else decodeText(bytes);return true;}catch{return false;}
 }
 function parseXml(bytes,handlers){
  if(bytes.length>LIMITS.entryBytes)bounded();
@@ -128,9 +132,9 @@ function parseDocx(bytes){
 function parseDocument(bytes,mime){
  if(mime===MIME.docx)return parseDocx(bytes);
  if(mime===MIME.xlsx)return parseXlsx(bytes);
- if(![MIME.md,MIME.csv].includes(mime))fail();const decoded=decodeText(bytes);
+ if(![MIME.md,MIME.csv,MIME.txt].includes(mime))fail();const decoded=mime===MIME.txt?decodePlainText(bytes):decodeText(bytes);
  if(mime===MIME.csv)return {...parseCsv(decoded.text),encoding:decoded.encoding};
- return {format:'md',encoding:decoded.encoding,text:decoded.text.slice(0,LIMITS.textChars),truncated:decoded.text.length>LIMITS.textChars,
- notices:['Markdown 以纯文本预览，保留原始语法；不执行 HTML、不访问图片或链接。',...(decoded.text.length>LIMITS.textChars?['内容已截取前 200,000 字符；请另存原文件查看完整内容。']:[])]};
+ return {format:mime===MIME.txt?'txt':'md',encoding:decoded.encoding,text:decoded.text.slice(0,LIMITS.textChars),truncated:decoded.text.length>LIMITS.textChars,
+ notices:[mime===MIME.txt?'TXT 以纯文本预览；不执行 HTML，也不访问链接。':'Markdown 以纯文本预览，保留原始语法；不执行 HTML、不访问图片或链接。',...(decoded.text.length>LIMITS.textChars?['内容已截取前 200,000 字符；请另存原文件查看完整内容。']:[])]};
 }
 module.exports={MIME,LIMITS,decodeText,zipDirectory,isDocumentBytes,parseDocument,crc32};

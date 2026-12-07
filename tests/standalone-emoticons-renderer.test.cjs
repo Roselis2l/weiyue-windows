@@ -336,3 +336,13 @@ test('standalone copy handler leaves input, textarea and contenteditable editing
     }
   }
 });
+
+test('1.1.63 exact observed alias uses the scoped inline image entry point without changing copied text', () => {
+  const original = 'http://t.cn/Ai3vEDUc';
+  const visible = standaloneEmoticonsForMessage({ text: original });
+  assert.equal(visible[0].url, 'https://wx1.sinaimg.cn/bmiddle/005K37oTly1g7tzqcdx01g3074074n2b.gif');
+  const shown = render(original, visible.map(x => descriptor(x.sourceUrl)));
+  assert.equal(shown.image.getAttribute('src'), route());
+  assert.equal(projectText(shown.parent), original);
+  assert.equal(render(original + '?alt=1', []).image, undefined);
+});

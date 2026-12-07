@@ -7,4 +7,9 @@ contextBridge.exposeInMainWorld('api',Object.freeze({call:async(action,payload={
   const result=await ipcRenderer.invoke('weiyue:call',action,payload);
   if(!result.ok) throw new Error(result.error);
   return result.value;
+},onSystemTheme:callback=>{
+  if(typeof callback!=='function')throw new Error('回调无效');
+  const listener=(_event,dark)=>{if(typeof dark==='boolean')callback(dark);};
+  ipcRenderer.on('weiyue:system-theme',listener);
+  return()=>ipcRenderer.removeListener('weiyue:system-theme',listener);
 },onBeforeClose:callback=>{if(typeof callback!=='function')throw new Error('回调无效');const listener=()=>callback();ipcRenderer.on('weiyue:before-close',listener);return()=>ipcRenderer.removeListener('weiyue:before-close',listener);}}));
