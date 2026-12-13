@@ -4,6 +4,7 @@ const viewport=$('viewport'),canvas=$('page'),video=$('video'),audio=$('audio');
 let documentTask=null,pdf=null,renderTask=null,renderChain=Promise.resolve(),blobUrl=null,epoch=0,renderEpoch=0;
 let pageNumber=1,pageCount=0,scale=1,fitted=true,saving=false,converting=false,hasOriginal=false,manualLong=false,discardLongPreview=false,toastTimer;
 let resizeTimer=null,observedViewportWidth=viewport.clientWidth;
+const MAX_PDF_PREVIEW_PAGES=5000;
 const pdfButtons=['previous','next','zoom-in','zoom-out','fit'].map($);
 function toast(text){clearTimeout(toastTimer);$('toast').textContent=text;$('toast').hidden=false;toastTimer=setTimeout(()=>{$('toast').hidden=true;},6000);}
 function showStatus(text,retry=false){$('notice').hidden=false;$('status').textContent=text;$('retry').hidden=!retry;$('convert').hidden=true;}
@@ -75,7 +76,15 @@ async function showPdf(bytes,currentEpoch){
   try{
     const loaded=await timeout(activeLoadingTask.promise,30000,()=>activeLoadingTask.destroy());
     if(currentEpoch!==epoch)return;
-    if(!Number.isSafeInteger(loaded.numPages)||loaded.numPages<1||loaded.numPages>2000){await activeLoadingTask.destroy();throw new Error('pages');}
+    if(!Number.isSafeInteger(loaded.numPages)||loaded.numPages<1){await activeLoadingTask.destroy();throw new Error('pages');}
+    if(loaded.numPages>MAX_PDF_PREVIEW_PAGES){
+      await activeLoadingTask.destroy();
+      if(currentEpoch===epoch){
+        if(documentTask===activeLoadingTask)documentTask=null;
+        showStatus('此 PDF 共 '+loaded.numPages+' 页，超过应用内 '+MAX_PDF_PREVIEW_PAGES+' 页预览上限。可另存原文件后查看。');
+      }
+      return;
+    }
     pdf=loaded;pageCount=pdf.numPages;pageNumber=1;scale=1;fitted=true;
     $('pdf-controls').hidden=false;controls();requestRender();
   }catch{if(currentEpoch===epoch)showStatus('此 PDF 暂时无法预览（文件损坏、加密或超过预览限制）。可另存原文件。',true);}

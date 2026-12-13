@@ -195,3 +195,22 @@ test('manual long jobs have an independent absolute timeout and ignore late comp
  const h=harness({extendedTimeoutMs:10}),v={bytes:mp4({seconds:120,frames:3600}),mime:'video/mp4'};const timed=h.service.decode(v,{allowExtended:true});h.ready();await assert.rejects(timed,{code:'VIDEO_TIMEOUT'});h.result();assert.equal(h.windows[0].dead,true);
  const signal=new AbortController(),p=h.service.decode(v,{allowExtended:true,signal:signal.signal});h.ready();const rejected=assert.rejects(p,{code:'VIDEO_ABORT'});signal.abort();h.result();await rejected;h.service.dispose();
 });
+
+test('bounded composition timing admits reordered samples only when the presentation span matches mdhd',()=>{
+ const fixture=(entries,version=0)=>{
+  const base=mp4({seconds:2,frames:2});
+  const stts=base.indexOf(Buffer.from('stts'));base.writeUInt32BE(90000,stts+16);
+  if(!entries)return base;
+  const data=Buffer.alloc(8+entries.length*8);data[0]=version;data.writeUInt32BE(entries.length,4);
+  entries.forEach(([n,o],i)=>{data.writeUInt32BE(n,8+i*8);if(version===1)data.writeInt32BE(o,12+i*8);else data.writeUInt32BE(o,12+i*8);});
+  const atom=box('ctts',data);
+  for(const parent of ['moov','trak','mdia','minf','stbl']){
+   const at=base.indexOf(Buffer.from(parent))-4;base.writeUInt32BE(base.readUInt32BE(at)+atom.length,at);
+  }
+  return Buffer.concat([base,atom]);
+ };
+ assert.equal(inspectHevcMp4(fixture()) ,null);
+ assert.equal(inspectHevcMp4(fixture([[1,0],[1,60000]]))?.duration,2);
+ assert.equal(inspectHevcMp4(fixture([[1,-60000],[1,0]],1))?.duration,2);
+ for(const value of [fixture([[1,0]]),fixture([[3,0]]),fixture([[1,0],[1,30000]]),fixture([[1,0],[1,0x7fffffff]])])assert.equal(inspectHevcMp4(value),null);
+});

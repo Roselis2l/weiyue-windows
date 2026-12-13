@@ -49,14 +49,14 @@ function inspectHevcStructure(input,maxTimingEntries=MAX_FRAMES){
    if(type==='ftyp'&&depth===0){if(size>4096||stop-p<8||(stop-p-8)%4)throw new Error();const brands=[b.toString('ascii',p,p+4)];for(let x=p+8;x<stop;x+=4)brands.push(b.toString('ascii',x,x+4));
     quicktime=brands[0]==='qt  ';brand=(quicktime||brands.some(x=>['mp42','mp41','isom','iso2','iso3','iso4','iso5','iso6','M4V '].includes(x)))&&!brands.some(x=>['heic','heix','mif1','msf1','avif','avis'].includes(x));}
    if(type==='moof')fragmented=true;
-   if(type==='trak'){if(tracks.length>=16||parent!=='moov')throw new Error();const current={codecs:[],duration:null,frames:0,sampleTicks:0,handler:null};tracks.push(current);walk(p,stop,depth+1,current,type);}
+   if(type==='trak'){if(tracks.length>=16||parent!=='moov')throw new Error();const current={codecs:[],duration:null,frames:0,sampleTicks:0,handler:null,timingRuns:null,compositionRuns:null};tracks.push(current);walk(p,stop,depth+1,current,type);}
    else if(['moov','mdia','minf','stbl'].includes(type))walk(p,stop,depth+1,track,type);
    else if(track&&type==='mdhd'&&parent==='mdia'){if(track.duration)throw new Error();track.duration=duration(p,stop);}
    else if(track&&type==='hdlr'&&parent==='mdia'){if(p+12>stop||track.handler)throw new Error();track.handler=b.toString('ascii',p+8,p+12);}
-   else if(track&&type==='stts'){
+   else if(track&&type==='stts'&&parent==='stbl'){
     if(p+8>stop)throw new Error();const count=b.readUInt32BE(p+4);if(count>maxTimingEntries||p+8+count*8>stop)throw new Error();
-    for(let x=0;x<count;x++){const samples=b.readUInt32BE(p+8+x*8),delta=b.readUInt32BE(p+12+x*8);if(!samples||!delta)throw new Error();track.frames+=samples;track.sampleTicks+=samples*delta;if(!Number.isSafeInteger(track.sampleTicks)||track.frames>10000000)throw new Error();}
-   }else if(track&&type==='stsd'){
+    if(track.timingRuns)throw new Error();track.timingRuns=[];for(let x=0;x<count;x++){const samples=b.readUInt32BE(p+8+x*8),delta=b.readUInt32BE(p+12+x*8);track.timingRuns.push([samples,delta]);if(!samples||!delta)throw new Error();track.frames+=samples;track.sampleTicks+=samples*delta;if(!Number.isSafeInteger(track.sampleTicks)||track.frames>10000000)throw new Error();}
+   }else if(track&&type==='ctts'&&parent==='stbl'){if(track.compositionRuns||p+8>stop||![0,1].includes(b[p]))throw new Error();let count=b.readUInt32BE(p+4);if(!count||count>maxTimingEntries||p+8+count*8!==stop)throw new Error();track.compositionRuns=[];for(let i=0;i<count;i++){const at=p+8+i*8,n=b.readUInt32BE(at),o=b[p]===1?b.readInt32BE(at+4):b.readUInt32BE(at+4);if(!n)throw new Error();track.compositionRuns.push([n,o]);}}else if(track&&type==='stsd'){
     if(p+8>stop)throw new Error();const count=b.readUInt32BE(p+4);if(count>16)throw new Error();let x=p+8;
     for(let i=0;i<count;i++){if(x+8>stop)throw new Error();const n=b.readUInt32BE(x),codec=b.toString('ascii',x+4,x+8);if(n<8||x+n>stop)throw new Error();
      track.codecs.push(codec);if(n>=86){track.width=b.readUInt16BE(x+32);track.height=b.readUInt16BE(x+34);}x+=n;
@@ -66,9 +66,25 @@ function inspectHevcStructure(input,maxTimingEntries=MAX_FRAMES){
  }
  try{walk(0,b.length,0,null);}catch{return null;}
  const videos=tracks.filter(x=>x.handler==='vide');if(!brand||fragmented||!videos.length||(!quicktime&&videos.length!==1)||tracks.some(x=>!x.handler||x.codecs.some(c=>['encv','enca'].includes(c))))return null;const v=videos[0];
- const seconds=v.duration?.seconds,sampleSeconds=v.duration?.scale?v.sampleTicks/v.duration.scale:NaN;
+ // Presentation span may differ from decode duration for reordered HEVC frames.
+ let presentationTicks=v.sampleTicks;
+if(v.compositionRuns){
+  if(!v.timingRuns||!v.duration?.scale||v.frames<1||v.frames>maxTimingEntries)return null;
+  const bound=v.duration.scale*5;
+  let j=0,left=v.compositionRuns[0][0],clock=0,lo=Infinity,hi=-Infinity;
+  for(const [samples,delta] of v.timingRuns) for(let i=0;i<samples;i++){
+    if(!left){j++;if(j>=v.compositionRuns.length)return null;left=v.compositionRuns[j][0];}
+    const offset=v.compositionRuns[j][1];
+    if(Math.abs(offset)>bound)return null;
+    const start=clock+offset;lo=Math.min(lo,start);hi=Math.max(hi,start+delta);clock+=delta;left--;
+  }
+  if(left!==0||j!==v.compositionRuns.length-1)return null;
+  presentationTicks=hi-lo;
+}
+const seconds=v.duration?.seconds,sampleSeconds=v.duration?.scale?Math.max(presentationTicks,v.sampleTicks)/v.duration.scale:NaN;
+const matchSeconds=v.duration?.scale?presentationTicks/v.duration.scale:NaN;
  if(v.codecs.length!==1||!['hvc1','hev1'].includes(v.codecs[0])||!v.width||!v.height||
-  !Number.isFinite(seconds)||seconds<=0||!Number.isFinite(sampleSeconds)||sampleSeconds<=0||Math.abs(sampleSeconds-seconds)>Math.max(.002,1/v.duration.scale)||v.frames<1)return null;
+  !Number.isFinite(seconds)||seconds<=0||!Number.isFinite(sampleSeconds)||sampleSeconds<=0||Math.abs(matchSeconds-seconds)>Math.max(.002,1/v.duration.scale)||v.frames<1)return null;
  return {codec:v.codecs[0],width:v.width,height:v.height,duration:seconds,frames:v.frames,sampleDuration:sampleSeconds};
 }
 function inspectHevcMp4(input){return inspectForConversion(input,false);}

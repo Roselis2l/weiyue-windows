@@ -57,6 +57,20 @@ const marks=s=>{const r=s.readStates[group];return{anchor:r.anchorId,readThrough
  page=await application.firstWindow();page.on('pageerror',e=>errors.push(e.message));await page.waitForSelector('article[data-message-id]');await delay(1600);
  await application.evaluate(installMock,{identity,account,group,fid,last:messages.at(-1),bytes:bytes.toString('base64')});
  const before=marks(await api('state')),view=await page.locator('#message-scroll').evaluate(e=>e.scrollTop);let w=await open();await stable(w,'initial');pass('Actual PDF page paints once and remains stable at rest');
+ if(process.env.WEIYUE_EXPECT_PDF_PAGES){
+  const count=Number(process.env.WEIYUE_EXPECT_PDF_PAGES);
+  assert.equal(Number(await w.locator('#page-count').innerText()),count);
+  await w.locator('#page-number').fill(String(count));await w.locator('#page-number').press('Tab');
+  await ready(w);assert.equal(await w.locator('#page-number').inputValue(),String(count));await stable(w,'last-page');
+  if(count>3801){
+   await w.locator('#page-number').fill('3801');await w.locator('#page-number').press('Tab');
+   await ready(w);assert.equal(await w.locator('#page-number').inputValue(),'3801');await stable(w,'deep-page');
+   pass('Long PDF renders the cited page 3801');
+  }
+  await w.locator('#page-number').fill('1');await w.locator('#page-number').press('Tab');await ready(w);
+  assert.equal(await w.locator('#page-number').inputValue(),'1');pass('Long PDF opens and explicitly renders its final page');
+ }
+ if(!process.env.WEIYUE_LONG_PDF_ONLY){
  await w.locator('#next').click();await ready(w);assert.equal(await w.locator('#page-number').inputValue(),'2');await stable(w,'next-page');await w.locator('#previous').click();await ready(w);assert.equal(await w.locator('#page-number').inputValue(),'1');
  const initialZoom=await w.locator('#zoom').innerText();await w.locator('#zoom-in').click();await ready(w);assert.notEqual(await w.locator('#zoom').innerText(),initialZoom);await stable(w,'manual-zoom');await w.locator('#fit').click();await ready(w);await stable(w,'fit-width');pass('Page navigation, manual zoom and fit-to-width settle without flicker');
  const bounds=await application.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>w.webContents.getURL()==='app://local/attachment-viewer.html').getBounds());
@@ -67,6 +81,7 @@ const marks=s=>{const r=s.readStates[group];return{anchor:r.anchorId,readThrough
  await observe(w);await api('sync.configure',{enabled:true});await until(async()=>{const s=await api('sync.status');return(await application.evaluate(()=>__pdf127.newMessages))>=2&&!s.running;},'Two wall-clock automatic updates did not finish',22000);await api('sync.configure',{enabled:false});await delay(300);
  const mutation=await w.evaluate(()=>__mutations);samples.push({label:'two-auto-sync-cycles',...mutation});assert.equal(mutation.canvas,0);assert.equal(mutation.notice,0);const after=marks(await api('state')),added=await application.evaluate(()=>__pdf127.newMessages);assert.equal(after.anchor,before.anchor);assert.equal(after.readThrough,before.readThrough);assert.equal(after.unread,before.unread+added);assert.equal(await page.locator('#message-scroll').evaluate(e=>e.scrollTop),view);pass('Two real 5-second scheduler cycles update synthetic unread without repainting the PDF or moving the reading position');
  for(let i=0;i<3;i++){await w.locator('#close').click();await until(()=>w.isClosed(),'Preview did not close');w=await open();await stable(w,'reopen-'+i,400);}await w.locator('#close').click();await until(()=>w.isClosed(),'Last preview did not close');pass('Three close/reopen cycles cleanly dispose and restore a stable preview');
+ }
  assert.deepEqual(await application.evaluate(()=>__pdf127.blocked),[]);assert.deepEqual(errors,[]);pass('All app tests use an isolated account and mock transport with no external network attempts or page errors');
  }catch(error){failure={message:error.message,stack:error.stack};console.error(error.stack);process.exitCode=1;}finally{
  try{if(application)await closePackaged(application);}catch(error){failure||={message:error.message};process.exitCode=1;}

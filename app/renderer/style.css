@@ -356,3 +356,6 @@
 .standalone-emoticon-image[hidden]{display:none}
 .standalone-emoticon[data-emoticon-state="loading"] .standalone-emoticon-image{opacity:0}
 .standalone-emoticon .standalone-emoticon-link{font-size:11px;line-height:1.4;overflow-wrap:anywhere;word-break:break-word}
+
+.message .find-in-chat{display:flex;width:max-content;max-width:100%;margin-top:4px;padding-inline:6px;white-space:normal}
+.message-system>.find-in-chat{margin-inline-start:30px}

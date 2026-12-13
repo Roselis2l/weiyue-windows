@@ -2,11 +2,16 @@
 
 本地优先的 Windows 微博群聊阅读工具，支持补读离线期间的消息、按成员筛选、预览媒体、收藏消息和整理时段摘要。连接微博只用于读取群聊，不代发消息。
 
-**当前公开版：v1.1.63 · Windows x64 便携版**
+**当前公开版：v1.1.67 · Windows x64 便携版**
 
 [下载最新版](https://github.com/Roselis2l/weiyue-windows/releases/latest) · [使用说明](docs/使用说明.md) · [更新记录](CHANGELOG.md)
 
-## v1.1.63 更新
+## v1.1.67 更新
+
+- 修复未搜索时系统通知下方多出的 `null`；在搜索结果中仍可用 Find in Chat 定位原消息并查看上下文。
+- 纳入 1.1.65 的长 PDF 预览（最多 5,000 页）和 1.1.66 的部分 HEVC 时间信息识别修复。
+
+## v1.1.63 历史更新
 
 - 支持群文件 TXT 纯文本预览和保存，保留原始文件字节。
 - 修复部分超过 20 MiB 的微博群聊高清原图无法查看的问题，并补充已核实的动态表情显示。
@@ -83,7 +88,7 @@
 将已核验的 Electron 44.9.0 官方 Windows x64 ZIP 和同版 `SHASUMS256.txt` 放入干净源码副本的 `vendor/`，选择新的输出目录打包：
 
 ```powershell
-./scripts/package.ps1 -ElectronVersion 44.9.0 -OutputDirectory dist-1.1.63
+./scripts/package.ps1 -ElectronVersion 44.9.0 -OutputDirectory dist-1.1.67
 ```
 
 依赖随包提供。发布包仅包含程序、文档及所需组件，个人数据、凭据、真实截图和备份请独立保存。打包后按[复验说明](docs/TESTING.md)验证实际程序；真实服务兼容性与原生输入法体验需现场验证。

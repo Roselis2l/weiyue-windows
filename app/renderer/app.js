@@ -778,6 +778,29 @@ async function applyFilters(changes=null,request=null) {
     scheduleReadingRefresh();
   }
 }
+function findInChatButton(message) {
+  if(!model.filters.keyword)return null;
+  const groupId=model.groupId,messageId=String(message.id);
+  return button('Find in Chat',()=>findInChat(groupId,messageId),'text small find-in-chat',{
+    'data-action':'find-in-chat',title:'在当前群聊中定位原消息并查看上下文'
+  });
+}
+async function findInChat(groupId,messageId) {
+  if(model.readNavigation || !model.filters.keyword || !isCurrentReadingRendered() || groupId!==model.groupId)return;
+  const editor=model.searchEditor,epoch=model.accountEpoch,accountId=model.state.account?.id,version=model.queryVersion;
+  if(editor?.composing)return;
+  const revision=editor?.revision,token={groupId,epoch};
+  model.readNavigation=token;invalidateReadingIntent();updateReadChrome();
+  const ownerActive=()=>model.readNavigation===token && model.groupId===groupId && model.accountEpoch===epoch &&
+    model.state.account?.id===accountId && model.view==='read' && !model.switching && !model.closing;
+  const active=()=>ownerActive() && model.queryVersion===version && model.searchEditor===editor && editor?.revision===revision;
+  try{
+    await jumpToMessage({groupId,messageId},{active,ownerActive,focusTarget:true});
+  }finally{
+    if(model.readNavigation===token)model.readNavigation=null;
+    updateReadChrome();scheduleReadingRefresh();
+  }
+}
 function messageCard(m) {
   if(m.systemNotice?.kind==='weibo-system')return systemNoticeCard(m);
   const selected=model.selected.has(String(m.id));const important=isImportant(m.senderId);let tone=0;for(const char of String(m.senderId))tone=(tone+char.charCodeAt(0))%5;
@@ -800,7 +823,7 @@ function messageCard(m) {
   const avatar=avatarNode(`avatar tone-${tone}`,{kind:'member',id:m.senderId,name:m.senderName,source:m.senderAvatarSrc});
   const affordance=node('div',{class:'message-affordance',onpointerleave:()=>affordance.classList.remove('is-expanded')},cb,node('div',{class:'message-rail'},avatar,tools));
   bindMessageAffordance(affordance,avatar);
-  card.append(affordance,node('div',{class:'message-copy'},node('div',{class:'message-top'},node('span',{class:'sender-name',title:important?'重点成员':null},m.senderName),node('span',{class:'message-time',title:`消息 ID：${m.id}`},fmt(m.time))),renderMessageContent(m)));
+  card.append(affordance,node('div',{class:'message-copy'},node('div',{class:'message-top'},node('span',{class:'sender-name',title:important?'重点成员':null},m.senderName),node('span',{class:'message-time',title:`消息 ID：${m.id}`},fmt(m.time))),renderMessageContent(m),findInChatButton(m)));
   return card;
 }
 function bindMessageAffordance(affordance,trigger) {
@@ -826,6 +849,8 @@ function systemNoticeCard(m) {
   const toggle=button('展开系统通知全文',()=>{const expanded=full.hidden;full.hidden=!expanded;toggle.setAttribute('aria-expanded',String(expanded));toggle.setAttribute('aria-label',expanded?'收起系统通知全文':'展开系统通知全文');toggle.title=expanded?'收起通知全文':'展开通知全文';arrow.textContent=expanded?'⌃':'⌄';},'system-notice-toggle',{'aria-expanded':'false','aria-controls':fullId,title:'展开通知全文'});
   toggle.replaceChildren(node('span',{class:'system-notice-text'},m.text || '系统通知'),arrow);
   card.append(node('div',{class:'system-notice-line'},affordance,node('span',{class:'message-time',title:`消息 ID：${m.id}`},fmt(m.time)),toggle),full);
+  const findButton=findInChatButton(m);
+  if(findButton)card.append(findButton);
   return card;
 }
 function messageIconButton(kind,action,props={}) {
@@ -1228,11 +1253,21 @@ async function jumpToLatest(event) {
   await flushReading(candidate);if(!current())return;
   watchMessageSizes();scheduleRead();
 }
-async function jumpToMessage(ref) {
-  await flushReading(false);stashReadingDraft();
+async function jumpToMessage(ref,options={}) {
+  const active=options.active || (()=>true);
+  await flushReading(false);if(!active())return;
   const groupId=String(ref.groupId || model.summary?.groupId || model.groupId);const messageId=String(ref.messageId || ref.id);
-  const result=await api('messages.locate',{groupId,messageId});if(!result?.message)throw new Error('原文暂未保存在本机，请同步该时段后重试。');
-  disposeSearchEditor();model.groupId=groupId;model.view='read';model.filters=emptyFilters();model.offset=Math.max(0,Number(result.offset)-25);model.selected.clear();model.inspected=null;model.summary=null;renderSidebar();renderHeader();await loadReading(false,messageId);toast('已定位到本机保存的原始消息。');
+  const result=await api('messages.locate',{groupId,messageId});if(!active())return;
+  if(!result?.message)throw new Error('原文暂未保存在本机，请同步该时段后重试。');
+  stashReadingDraft();disposeSearchEditor();model.groupId=groupId;model.view='read';model.filters=emptyFilters();
+  model.offset=reading.chooseWindow({anchorIndex:Number(result.offset),limit:model.limit}).offset;
+  model.selected.clear();model.inspected=null;model.summary=null;renderSidebar();renderHeader();
+  const loaded=await loadReading(false,messageId,options.ownerActive?{active:options.ownerActive}:null);
+  if(!loaded || loaded!==model.queryVersion || options.ownerActive && !options.ownerActive())return;
+  const target=findMessageElement(messageId);
+  if(!target)throw new Error('原消息已不在当前记录中，请重新搜索后重试。');
+  if(options.focusTarget){target.tabIndex=-1;target.focus({preventScroll:true});}
+  toast('已定位到本机保存的原始消息。');
 }
 async function sync(history) {
   if(model.manualSync)return;
